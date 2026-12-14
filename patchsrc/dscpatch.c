@@ -720,6 +720,42 @@ static uint64_t companion_model(const char *input){
  uint64_t model=pg+(current?0xd60:newer?0xd60:newest?0xd80:latest?0x478:modern?0x6e8:0x38);
  b=saved;length=saved_length;nm=saved_nm;memcpy(maps,saved_maps,sizeof maps);free(cb);return model;
 }
+/* Voice processing: iOS 16 dropped the SE from libAudioDSP's voice-processor
+ * hardware list (product 105 on 16.1-16.3, 109 on 16.4-16.6), so calls fall
+ * back to the generic gen-evil-vile-foul VPV3 tuning and ignore
+ * /Library/Audio/Tunings/N69. Per reviewed cache:
+ *  1. product SE -> hardware 1 (an iPhone slot with the same speaker/receiver
+ *     modes as the SE's iOS 15 slot): its jump-table entry gets hardware 1's
+ *  2. hardware 1 -> product SE ("n69") in the VP-version lookup
+ *  3. the VP-version table's j127 entry (never used on an SE) becomes "n69",
+ *     keeping vp version 4 as the SE had on iOS 15
+ *  4. the tuning file-prefix table maps SE -> SE, so files are n69-...
+ * Every original word is checked before anything is written. */
+static int vp_device(Image im){
+ static const struct {const char *ver;unsigned char uuid[16];uint64_t va;struct {uint64_t at;uint32_t old,word;} w[4];} t[]={
+  {"16.1",{0x14,0xc6,0xc8,0x7c,0x7c,0x2f,0x39,0xfe,0x8a,0xbf,0x83,0xa9,0x91,0xfe,0xe6,0xaf},0x1ae5b6000,
+   {{0x1aea62640,0x000000f0,0x00000028},{0x1ae8e3e48,0x528001c0,0x52800d20},{0x1ae8e52a8,0x52800780,0x52800d20},{0x1aecf5410,0x00000000,0x00000069}}},
+  {"16.2",{0x14,0xd2,0x41,0x17,0xbc,0x23,0x30,0xc9,0xb1,0xa5,0x19,0xb6,0x32,0x76,0xef,0x18},0x1ae8d1000,
+   {{0x1aed80f14,0x000000f0,0x00000028},{0x1aec001c8,0x528001c0,0x52800d20},{0x1aec01628,0x52800780,0x52800d20},{0x1af011ff0,0x00000000,0x00000069}}},
+  {"16.3",{0x45,0xb0,0xc6,0x5a,0x1a,0x95,0x3b,0xe6,0xb2,0x39,0x36,0x49,0x7e,0x46,0x32,0xed},0x1aebc3000,
+   {{0x1af073d94,0x000000f0,0x00000028},{0x1aeef2228,0x528001c0,0x52800d20},{0x1aeef3688,0x52800780,0x52800d20},{0x1af304c38,0x00000000,0x00000069}}},
+  {"16.4",{0x9d,0xe9,0xfc,0x21,0x07,0x26,0x3e,0xe7,0xa2,0x80,0x22,0x1f,0xc9,0xfc,0xfd,0x2a},0x1afa10000,
+   {{0x1afebf21c,0x000000f0,0x00000028},{0x1afd45b54,0x528001c0,0x52800da0},{0x1afd46d44,0x52800800,0x52800da0},{0x1b015b7b8,0x00000000,0x0000006d}}},
+  {"16.5",{0xe5,0x28,0x7c,0x52,0x7e,0x3a,0x35,0x9c,0xbc,0xb3,0x29,0x3b,0x86,0x2d,0x58,0xaf},0x1afb0c000,
+   {{0x1affba198,0x000000f0,0x00000028},{0x1afe4141c,0x528001c0,0x52800da0},{0x1afe4260c,0x52800800,0x52800da0},{0x1b02568c8,0x00000000,0x0000006d}}},
+  {"16.6",{0x57,0x0c,0x2d,0x00,0x91,0xd8,0x3b,0x63,0xb4,0x68,0x03,0x98,0xac,0x8e,0x81,0x4f},0x1afb54000,
+   {{0x1b000312c,0x000000f0,0x00000028},{0x1afe8a3b0,0x528001c0,0x52800da0},{0x1afe8b5a0,0x52800800,0x52800da0},{0x1b029f878,0x00000000,0x0000006d}}},
+ };
+ for(size_t v=0;v<N(t);v++){
+  if(memcmp(b+88,t[v].uuid,16))continue;
+  if(im.va!=t[v].va)die("unsupported libAudioDSP cache");
+  for(size_t i=0;i<4;i++)if(u32(offset(t[v].w[i].at,4))!=t[v].w[i].old)die("libAudioDSP voice-processor site differs");
+  for(size_t i=0;i<4;i++)edit(offset(t[v].w[i].at,4),t[v].w[i].word);
+  printf("libAudioDSP (%s): SE voice processing uses N69 VPV4 tunings\n",t[v].ver);
+  return 1;
+ }
+ printf("libAudioDSP: SE voice tuning patch not reviewed for this cache; skipped\n");return 0;
+}
 static void rfs_location(Image im,const char *input){
  const Word sig[]={
  {0xa9be4ff4,~0u},{0xa9017bfd,~0u},{0x910043fd,~0u},{0xaa0003f3,~0u},{0x94000000,0xfc000000},
@@ -805,6 +841,7 @@ int main(int argc,char **argv){
  if(find_image("/System/Library/PrivateFrameworks/Sleep.framework/Sleep",&im)){sleep_patch(im);targets++;}
  if(find_image("/usr/lib/libTelephonyUtilDynamic.dylib",&im)){radio(im);targets++;}
  if(find_image("/usr/lib/libBasebandCapabilities.dylib",&im)){rfs_location(im,input);targets++;}
+ if(find_image("/System/Library/Frameworks/AudioToolbox.framework/libAudioDSP.dylib",&im)&&vp_device(im))targets++;
  if(!targets||!ne)die("no supported target images in this cache/subcache; no output");
  for(size_t i=0;i<ne;i++){for(size_t j=0;j<nd;j++)if(edits[i].at>dirs[j].limit||4>dirs[j].limit-edits[i].at)die("patch outside signed code range");put32(edits[i].at,edits[i].word);}
  signature(1);if(hashout)emit_cdhashes(hashout);save(output);free(b);printf("Wrote %s (%zu bytes, %u target(s), %zu instruction writes); SHA256 code-page hashes refreshed. Hardware testing pending.\n",output,length,targets,ne);return 0;
