@@ -89,7 +89,7 @@ Input the option for the specific 16.x version you've downloaded.
 - Flashlight
 - Bluetooth
 - Device audio (speaker)
-- Wi-Fi (TSMC units work fine, Samsung units have issues with Wi-Fi, see [this issue](https://github.com/pwnerblu/iphonese-ios16/issues/13) for details)
+- Wi-Fi ~~(TSMC units work fine, Samsung units have issues with Wi-Fi, see [this issue](https://github.com/pwnerblu/iphonese-ios16/issues/13) for details)~~ actually idk at this point, issue might affect some SE units in general
 - Apple services
 - SEP
 - Touch ID
